@@ -34,7 +34,7 @@
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-org/zt-microseg.git
+git clone https://github.com/Dwarak18/zt-microseg.git
 cd zt-microseg
 
 # 2. Create your local environment file
