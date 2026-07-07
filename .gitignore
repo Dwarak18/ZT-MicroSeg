@@ -1,0 +1,122 @@
+# =============================================================================
+# ZT-MicroSeg — .gitignore
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Environment / secrets  (keep .env.example — it's safe to commit)
+# -----------------------------------------------------------------------------
+.env
+*.env.local
+*.env.*.local
+
+# -----------------------------------------------------------------------------
+# Python
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Egg / distribution / packaging
+*.egg-info/
+*.egg
+dist/
+build/
+*.whl
+MANIFEST
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Jupyter
+.ipynb_checkpoints/
+
+# -----------------------------------------------------------------------------
+# Node.js / JavaScript
+# -----------------------------------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build output (Vite / CRA)
+dist/
+build/
+.next/
+out/
+
+# Runtime
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage
+coverage/
+*.lcov
+.nyc_output/
+
+# TypeScript cache
+*.tsbuildinfo
+
+# -----------------------------------------------------------------------------
+# Trained ML model artefacts  (binary files, too large for Git)
+# Regenerate with:  make train-classifier
+# -----------------------------------------------------------------------------
+classification-service/models/*.joblib
+classification-service/models/*.pkl
+classification-service/models/*.model
+
+# -----------------------------------------------------------------------------
+# PostgreSQL data directory  (managed by Docker volume)
+# -----------------------------------------------------------------------------
+pgdata/
+
+# -----------------------------------------------------------------------------
+# Network capture files  (large binary; share out-of-band)
+# -----------------------------------------------------------------------------
+*.pcap
+*.pcapng
+*.cap
+
+# -----------------------------------------------------------------------------
+# OS / editor artefacts
+# -----------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# -----------------------------------------------------------------------------
+# Docker / build context
+# -----------------------------------------------------------------------------
+.dockerignore
+
+# Mininet / Ryu run files (Linux only, ephemeral)
+*.mn
+ryu.log
+
+# -----------------------------------------------------------------------------
+# Project prompts and specifications
+# -----------------------------------------------------------------------------
+Prompt.md
+SKILL.md
+

@@ -1,0 +1,50 @@
+# audit-log/docker-compose.yml
+#
+# PostgreSQL 15 backing store for the ZT-MicroSeg hash-chained audit log.
+# The init scripts in ./init/ are executed once when the volume is empty.
+#
+# Start:  docker compose up -d
+# Stop:   docker compose down
+# Purge:  docker compose down -v  (WARNING: destroys all audit data)
+
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: ztmicroseg-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ztmicroseg
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      # Tune for write-heavy audit workloads
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      # Persistent data volume
+      - pgdata:/var/lib/postgresql/data
+      # Init scripts — executed in filename order on first start
+      - ./init:/docker-entrypoint-initdb.d:ro
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ztmicroseg"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+    # Resource limits (adjust for your hardware)
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+volumes:
+  pgdata:
+    driver: local
+    name: ztmicroseg_pgdata
