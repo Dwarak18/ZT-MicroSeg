@@ -40,8 +40,8 @@ cd zt-microseg
 # 2. Create your local environment file
 cp .env.example .env          # then open .env and review the defaults
 
-# 3. Start all core services
-make up
+# 3. Start the four core services (Docker Desktop must be running)
+docker compose up -d --build
 ```
 
 | Service              | URL                         |
@@ -51,9 +51,56 @@ make up
 | Classification API   | http://localhost:8001       |
 | PostgreSQL           | localhost:5432              |
 
-Stop everything: `make down`  
-Tail logs: `make logs`  
-Destroy all data: `make clean`
+### Show this computer's recently seen network addresses
+
+On Windows, start the local observer on the **same computer as the dashboard
+browser**:
+
+```powershell
+python scripts/local_network_observer.py
+```
+
+Open or refresh http://localhost:3000. The "Devices seen on local network"
+panel reads this computer's Wi-Fi ARP cache every 15 seconds. It shows IP/MAC
+addresses, the router, and an approximate total that includes this laptop.
+The observer binds only to `127.0.0.1:8765` and accepts the local dashboard
+origin. It performs no packet interception or active scan. An ARP entry may be
+stale or wired, and quiet devices may be missing; the router's connected-device
+page is the source for a current Wi-Fi-only count. These observations stay
+separate from classified devices and never change trust scores or enforcement.
+
+Stop everything: `docker compose down`
+
+Tail logs: `docker compose logs -f`
+
+Destroy the demo database: `docker compose down -v`
+
+### Run the end-to-end demo
+
+The offline demo works on Windows, macOS, or Linux; live interface capture and
+Mininet enforcement still require Linux. With the core containers healthy, run:
+
+```bash
+python -m pip install -r fingerprint-agent/requirements.txt
+python scripts/demo_flow.py
+```
+
+The script creates a temporary sample packet capture, replays it through the
+fingerprint agent, checks that a Windows laptop was registered, then sends an
+anomaly that should move it to quarantine. In an interactive terminal, it waits
+for you to open http://localhost:3000 and select the printed MAC address before
+sending the anomaly. The dashboard shows
+the current trust score and segment; its timeline starts when you open it.
+
+To validate the local logic without Docker, run `npm test` in `policy-engine`
+and `python -m unittest discover -s tests` in `fingerprint-agent`.
+The Ryu/Mininet switch test requires a separate Linux host and the commands in
+[`enforcement-sim/README.md`](enforcement-sim/README.md).
+
+On Windows, this repository's long folder name can exceed the path limit of
+some Python scientific packages and Vite's local development server. Docker
+avoids those native path issues. For local development, map the checkout to an
+unused short drive letter in PowerShell (`subst R: "$PWD"`), then work from `R:\`.
 
 ---
 
@@ -113,15 +160,23 @@ Destroy all data: `make clean`
 | `dashboard`             | React 18, Tailwind CSS, Recharts   | 3000  | Real-time topology map, trust timeline, alert feed          |
 | `enforcement-sim`       | Mininet, Ryu, OpenFlow 1.3         | —     | Simulated SDN topology enforcing segment isolation          |
 
-### Trust Score Segments
+### Trust Score and Segments
 
-| Segment      | Score Range | Access Level                              |
-|--------------|-------------|-------------------------------------------|
-| Trusted      | 0.85 – 1.00 | Full access per device class policy       |
-| Standard     | 0.60 – 0.85 | Normal, monitored                         |
-| Review       | 0.40 – 0.60 | Limited; alert + human review queued      |
-| Quarantine   | 0.20 – 0.40 | Internet/NVR-only; no lateral movement    |
-| Blocked      | 0.00 – 0.20 | No network access                         |
+A known device stays in its class segment while its score meets that class's
+floor. Below that floor it moves to quarantine; below 0.20 it is blocked.
+Blocked devices require an administrator override to leave that state.
+
+| Device class segment | Trust floor |
+|----------------------|-------------|
+| Server               | 0.80        |
+| Employee laptop      | 0.65        |
+| IoT sensor           | 0.50        |
+| IoT camera           | 0.35        |
+
+Device labels without a dedicated policy, including phones and VoIP devices,
+start in quarantine. The current Ryu integration forwards allowed class traffic
+using a broad switch action; destination and protocol allowlists remain design
+data and are not yet installed as individual OpenFlow rules.
 
 ---
 
@@ -136,7 +191,7 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
 # Run dev server (auto-reload)
-uvicorn app.main:app --reload --port 8001
+uvicorn main:app --reload --port 8001
 
 # Train the classifier
 make train-classifier
@@ -163,7 +218,7 @@ npm install
 
 # Dev server with HMR — points at policy-engine on :8000
 npm run dev
-# → http://localhost:5173
+# → http://localhost:3000
 
 # Production build (output → dist/)
 npm run build
@@ -193,10 +248,10 @@ sudo apt-get install -y mininet python3-ryu
 cd enforcement-sim
 
 # Terminal 1 — start Ryu controller
-ryu-manager ryu_app.py --ofp-tcp-listen-port 6633
+ryu-manager controller/zt_controller.py ryu.app.ofctl_rest --wsapi-port 8080 --ofp-tcp-listen-port 6653
 
 # Terminal 2 — launch Mininet topology
-sudo python topology.py
+sudo python topology/zt_topology.py
 ```
 
 ---
@@ -214,10 +269,10 @@ sudo python topology.py
 
 > ¹ Scapy on macOS works with elevated privileges but Mininet requires Linux netns.
 
-`fingerprint-agent` and `enforcement-sim` **require a Linux host** (bare-metal or VM) due
-to raw-socket promiscuous capture and Mininet kernel module dependencies. These services are
-**intentionally excluded from `docker-compose.yml`**. Use `make fingerprint-live` or
-`make topology` on your Linux machine.
+Live packet capture and `enforcement-sim` **require a Linux host** (bare-metal or VM)
+due to raw-socket and Mininet kernel dependencies. Offline `.pcap` replay can
+run on Windows or macOS with Scapy installed. These components are excluded
+from `docker-compose.yml` and run on the host.
 
 ---
 
@@ -258,11 +313,11 @@ zt-microseg/
 Extended documentation is in the [`docs/`](./docs/) folder:
 
 - `docs/architecture.md` — Detailed component interaction diagrams
-- `docs/trust-score-model.md` — Decay/recovery formulas, thresholds, rationale
-- `docs/fingerprinting-signals.md` — DHCP, TLS JA3, TCP/IP, behavioural signals
-- `docs/api-reference.md` — REST and WebSocket API specification
-- `docs/audit-log.md` — Hash-chain schema and verification procedure
-- `docs/limitations.md` — Honest scope limitations and known gaps
+- `docs/trust-score.md` — Decay/recovery formulas, thresholds, rationale
+- `docs/fingerprinting.md` — DHCP, TLS JA3, TCP/IP, behavioural signals
+- `docs/policy-engine.md` — Policy model and API behavior
+- `audit-log/README.md` — Hash-chain schema and verification procedure
+- `docs/edge-cases.md` — Scope limitations and failure modes
 
 ---
 

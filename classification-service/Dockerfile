@@ -38,11 +38,11 @@ RUN mkdir -p /app/models
 EXPOSE 8001
 
 # ── Runtime ───────────────────────────────────────────────────────────────────
-# Run with 2 uvicorn workers.  Increase --workers for production deployments.
+# One worker trains/loads the model on first boot without concurrent writes.
 CMD ["uvicorn", "main:app", \
      "--host", "0.0.0.0", \
      "--port", "8001", \
-     "--workers", "2", \
+     "--workers", "1", \
      "--log-level", "info"]
 
 # ── Health check ──────────────────────────────────────────────────────────────

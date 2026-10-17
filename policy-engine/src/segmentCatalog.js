@@ -141,12 +141,19 @@ const DEVICE_TYPE_DEFAULTS = {
   thermostat: 'iot_sensor',
   smart_plug: 'iot_sensor',
   employee_laptop: 'employee_laptop',
+  windows_laptop: 'employee_laptop',
   laptop: 'employee_laptop',
   workstation: 'employee_laptop',
   desktop: 'employee_laptop',
   server: 'server',
+  linux_server: 'server',
   web_server: 'server',
   database_server: 'server',
+  // These classes have no dedicated network policy yet. Keep them isolated.
+  android_phone: 'quarantine',
+  ios_device: 'quarantine',
+  raspberry_pi: 'quarantine',
+  voip_phone: 'quarantine',
   unknown: 'quarantine',
 };
 

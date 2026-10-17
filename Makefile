@@ -132,14 +132,7 @@ verify-audit:
 	@echo "→ Verifying audit-log hash chain…"
 	@docker compose -f $(COMPOSE_FILE) exec -T postgres \
 		psql -U $${DB_USER:-postgres} -d $${DB_NAME:-ztmicroseg} \
-		-f /docker-entrypoint-initdb.d/verify_chain.sql \
-		2>/dev/null || \
-	psql \
-		-h $${DB_HOST:-localhost} \
-		-p $${DB_PORT:-5432} \
-		-U $${DB_USER:-postgres} \
-		-d $${DB_NAME:-ztmicroseg} \
-		-f policy-engine/db/verify_chain.sql
+		-f /opt/zt-microseg/verify_chain.sql
 	@echo "✔  Audit chain verification complete."
 
 # =============================================================================
@@ -171,7 +164,7 @@ topology:
 	@echo "  ⚠  This target must be run as root on a Linux host with Mininet"
 	@echo "     and Ryu installed. See enforcement-sim/README.md for setup."
 	@cd enforcement-sim && \
-		sudo python topology.py
+		sudo python topology/zt_topology.py
 
 # =============================================================================
 # clean — nuclear option: remove containers, networks, AND volumes

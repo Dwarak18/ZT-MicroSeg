@@ -12,7 +12,7 @@
  * Let Δt = seconds since last update
  *
  * 1. Time-based passive recovery (always applied first):
- *      T += β × (C − T) × Δt
+ *      T = C − (C − T) × exp(−β × Δt)
  *
  * 2a. Anomaly event (trust penalty):
  *      T ×= α ^ severity         (severity ∈ [0.0, 1.0]; default = 1.0)
@@ -38,26 +38,6 @@ const logger = require('./logger');
 const DECAY_ALPHA = 0.85;
 const RECOVERY_BETA = 0.01;
 const REINFORCE_GAMMA = 0.02;
-
-// ---------------------------------------------------------------------------
-// Segment name → trust-score threshold mapping
-// ---------------------------------------------------------------------------
-
-/**
- * Map a raw trust score to a segment name.
- * The boundaries match the segmentCatalog score floors.
- *
- * @param {number} score — value in [0.0, 1.0]
- * @returns {string} segment name
- */
-function scoreToSegment(score) {
-  if (score >= 0.80) return 'server';         // highest-trust internal hosts
-  if (score >= 0.65) return 'employee_laptop';
-  if (score >= 0.50) return 'iot_sensor';
-  if (score >= 0.35) return 'iot_camera';
-  if (score >= 0.20) return 'quarantine';
-  return 'blocked';
-}
 
 /**
  * Return the score ceiling for a given segment.
@@ -105,7 +85,7 @@ function updateTrustScore(device, event) {
   const oldScore = T;
 
   // ── Step 1: Time-based passive recovery ──────────────────────────────────
-  T += RECOVERY_BETA * (ceiling - T) * deltaT;
+  T = ceiling - (ceiling - T) * Math.exp(-RECOVERY_BETA * deltaT);
 
   // ── Step 2: Event delta ───────────────────────────────────────────────────
   const eventType = (event.event_type || '').toLowerCase();
@@ -148,6 +128,5 @@ module.exports = {
   RECOVERY_BETA,
   REINFORCE_GAMMA,
   updateTrustScore,
-  scoreToSegment,
   segmentCeiling,
 };

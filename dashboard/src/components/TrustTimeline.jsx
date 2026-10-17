@@ -6,6 +6,12 @@ export default function TrustTimeline() {
   const { getSelectedDevice } = useDeviceStore()
   const selectedDevice = getSelectedDevice()
   const [history, setHistory] = useState([])
+  const classFloors = {
+    ip_camera: 0.35, iot_camera: 0.35, camera: 0.35,
+    iot_sensor: 0.50, sensor: 0.50, thermostat: 0.50, smart_plug: 0.50,
+    windows_laptop: 0.65, employee_laptop: 0.65, laptop: 0.65,
+    linux_server: 0.80, server: 0.80
+  }
 
   // Reset or track history when selected device changes
   useEffect(() => {
@@ -82,10 +88,10 @@ export default function TrustTimeline() {
             />
             
             {/* Reference Boundaries */}
-            <ReferenceLine y={0.85} stroke="#10B981" strokeDasharray="3 3" label={{ value: 'Trusted', fill: '#10B981', fontSize: 9, position: 'top' }} />
-            <ReferenceLine y={0.60} stroke="#3B82F6" strokeDasharray="3 3" label={{ value: 'Standard', fill: '#3B82F6', fontSize: 9, position: 'top' }} />
-            <ReferenceLine y={0.40} stroke="#F59E0B" strokeDasharray="3 3" label={{ value: 'Review', fill: '#F59E0B', fontSize: 9, position: 'top' }} />
-            <ReferenceLine y={0.20} stroke="#EF4444" strokeDasharray="3 3" label={{ value: 'Quarantine', fill: '#EF4444', fontSize: 9, position: 'top' }} />
+            {classFloors[selectedDevice.device_type] && (
+              <ReferenceLine y={classFloors[selectedDevice.device_type]} stroke="#F59E0B" strokeDasharray="3 3" label={{ value: 'Class floor', fill: '#F59E0B', fontSize: 9, position: 'top' }} />
+            )}
+            <ReferenceLine y={0.20} stroke="#EF4444" strokeDasharray="3 3" label={{ value: 'Blocked', fill: '#EF4444', fontSize: 9, position: 'top' }} />
 
             <Area type="monotone" dataKey="score" stroke="#3B82F6" strokeWidth={2} fillOpacity={1} fill="url(#trustColor)" />
           </AreaChart>

@@ -54,7 +54,7 @@ export default function AlertFeed() {
       <div className="flex-1 overflow-y-auto max-h-[300px] space-y-2 pr-1">
         {alerts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full min-h-[150px] text-gray-500 text-xs">
-            <span>No alerts recorded yet. Connecting to network telemetry...</span>
+            <span>No new events since this dashboard opened.</span>
           </div>
         ) : (
           alerts.map((alert) => (

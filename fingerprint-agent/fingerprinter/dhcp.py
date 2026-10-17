@@ -21,6 +21,12 @@ _OPT_HOSTNAME       = 12   # Client hostname
 _OPT_PARAM_REQUEST  = 55   # Parameter Request List (the core fingerprint)
 _OPT_VENDOR_CLASS   = 60   # Vendor Class Identifier
 _OPT_CLIENT_ID      = 61   # Client Identifier
+_OPTION_NAMES = {
+    _OPT_HOSTNAME: {"hostname"},
+    _OPT_PARAM_REQUEST: {"param_req_list"},
+    _OPT_VENDOR_CLASS: {"vendor_class_id"},
+    _OPT_CLIENT_ID: {"client_id"},
+}
 
 
 def _find_dhcp_option(options: list[tuple], option_code: int) -> Any | None:
@@ -38,7 +44,7 @@ def _find_dhcp_option(options: list[tuple], option_code: int) -> Any | None:
             continue
         code, value = item[0], item[1]
         # Scapy may expose the code as its symbolic name string
-        if code == option_code:
+        if code == option_code or code in _OPTION_NAMES.get(option_code, set()):
             return value
     return None
 

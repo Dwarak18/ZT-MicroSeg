@@ -8,6 +8,7 @@ import SegmentMap from './components/SegmentMap'
 import TrustTimeline from './components/TrustTimeline'
 import AlertFeed from './components/AlertFeed'
 import DeviceCard from './components/DeviceCard'
+import LocalNetwork from './components/LocalNetwork'
 
 export default function App() {
   const { setDevices, getDeviceList, wsConnected } = useDeviceStore()
@@ -87,6 +88,7 @@ export default function App() {
 
         {/* Right Column: Timelines & Cards (40% width) */}
         <div className="xl:col-span-2 flex flex-col gap-6">
+          <LocalNetwork />
           {isLoading ? (
             <div className="flex-1 flex items-center justify-center border border-gray-800 bg-[#0D111A] rounded-xl text-gray-500 min-h-[250px]">
               <span className="text-xs font-semibold animate-pulse uppercase tracking-wider">Syncing Device State Catalog...</span>

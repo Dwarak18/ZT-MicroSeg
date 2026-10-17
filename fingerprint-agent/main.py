@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import concurrent.futures
 import logging
 import os
 import sys
@@ -57,6 +58,8 @@ _flow_tracker = FlowTracker()
 # Prevents flooding the classification service with every single packet.
 _EMIT_INTERVAL: float = 5.0
 _last_emit: dict[str, float] = {}
+_emission_loop: Optional[asyncio.AbstractEventLoop] = None
+_pending_emissions: set[concurrent.futures.Future] = set()
 
 
 # ── Fingerprinting pipeline ───────────────────────────────────────────────────
@@ -127,17 +130,15 @@ def _process_packet(packet: object) -> None:
         }
 
         # ── Emit asynchronously ───────────────────────────────────────────
-        # We schedule the coroutine on the running event loop so that
-        # Scapy's synchronous sniff() callback doesn't block.
-        try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                asyncio.ensure_future(emit_features(device_id, feature_vector))
-            else:
-                loop.run_until_complete(emit_features(device_id, feature_vector))
-        except RuntimeError:
-            # No running loop — run synchronously as a fallback
-            asyncio.run(emit_features(device_id, feature_vector))
+        # Capture/replay runs in a worker thread. Submit HTTP work to the
+        # main event loop, which remains free to process it during replay.
+        if _emission_loop is None:
+            raise RuntimeError("Emission loop has not been initialized")
+        future = asyncio.run_coroutine_threadsafe(
+            emit_features(device_id, feature_vector), _emission_loop
+        )
+        _pending_emissions.add(future)
+        future.add_done_callback(_pending_emissions.discard)
 
     except Exception as exc:  # noqa: BLE001
         logger.error("Pipeline error on packet: %s", exc, exc_info=True)
@@ -176,7 +177,8 @@ def _pcap_replay(pcap_path: str) -> None:
     logger.info("Replaying pcap file: %s", pcap_path)
 
     try:
-        from scapy.utils import rdpcap  # type: ignore
+        # scapy.all registers Ethernet link types before decoding the pcap.
+        from scapy.all import rdpcap  # type: ignore
 
         packets = rdpcap(pcap_path)
         logger.info("Loaded %d packets from %s.", len(packets), pcap_path)
@@ -261,17 +263,26 @@ def _parse_args() -> argparse.Namespace:
 
 
 async def _main_async(args: argparse.Namespace) -> None:
+    global _emission_loop
+    _emission_loop = asyncio.get_running_loop()
     try:
         if args.pcap_file:
-            _pcap_replay(args.pcap_file)
+            await asyncio.to_thread(_pcap_replay, args.pcap_file)
         else:
-            _live_capture(args.interface)
+            await asyncio.to_thread(_live_capture, args.interface)
     finally:
+        # Finish in-flight requests before closing the shared HTTP client.
+        while _pending_emissions:
+            await asyncio.gather(
+                *(asyncio.wrap_future(f) for f in list(_pending_emissions)),
+                return_exceptions=True,
+            )
         await close_emitter()
+        _emission_loop = None
 
 
 def main() -> None:
-    args = parse_args = _parse_args()
+    args = _parse_args()
 
     logger.info("ZT-MicroSeg fingerprint-agent starting.")
     logger.info(

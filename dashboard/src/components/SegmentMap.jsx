@@ -150,9 +150,11 @@ export default function SegmentMap() {
     devices.forEach(dev => {
       const existingNode = cy.getElementById(dev.device_id)
       if (existingNode.length > 0) {
-        // Update existing node properties
+        // Cytoscape changes compound parents through move(), not data().
+        if (existingNode.data('parent') !== dev.segment_id) {
+          existingNode.move({ parent: dev.segment_id })
+        }
         existingNode.data({
-          parent: dev.segment_id,
           trust: dev.trust_score,
           label: `${dev.device_type}\n(${dev.ip_address})`
         })
@@ -193,19 +195,19 @@ export default function SegmentMap() {
       <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur border border-gray-800 px-3 py-2 rounded-lg text-xs flex gap-4">
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-zt-trusted"></span>
-          <span>Trusted (≥0.85)</span>
+          <span>Score ≥0.85</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-zt-standard"></span>
-          <span>Standard (0.60–0.85)</span>
+          <span>Score 0.60–0.85</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-zt-review"></span>
-          <span>Review (0.40–0.60)</span>
+          <span>Score 0.40–0.60</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-zt-quarantine"></span>
-          <span>Quarantine (&lt;0.40)</span>
+          <span>Score &lt;0.40</span>
         </div>
       </div>
       <div ref={containerRef} className="w-full h-full min-h-[450px]" />

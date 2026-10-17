@@ -4,7 +4,7 @@ import { useDeviceStore } from '../store/deviceStore'
 export function useWebSocket() {
   const wsRef = useRef(null)
   const reconnectTimeoutRef = useRef(null)
-  const { setWsConnected, updateDevice, addAlert, devices } = useDeviceStore()
+  const { setWsConnected, updateDevice, addAlert } = useDeviceStore()
 
   useEffect(() => {
     function connect() {
@@ -34,7 +34,7 @@ export function useWebSocket() {
 
           if (payload.type === 'DEVICE_UPDATE') {
             const newDevice = payload.data
-            const previousDevice = devices[newDevice.device_id]
+            const previousDevice = useDeviceStore.getState().devices[newDevice.device_id]
 
             // Check if there was an interesting state or score transition
             if (previousDevice) {
@@ -109,7 +109,7 @@ export function useWebSocket() {
         clearTimeout(reconnectTimeoutRef.current)
       }
     }
-  }, [updateDevice, addAlert, setWsConnected, devices])
+  }, [updateDevice, addAlert, setWsConnected])
 
   return { connected: wsRef.current?.readyState === WebSocket.OPEN }
 }

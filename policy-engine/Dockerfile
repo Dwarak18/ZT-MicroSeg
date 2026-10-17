@@ -11,10 +11,10 @@ FROM node:20-alpine AS deps
 WORKDIR /app
 
 # Copy only manifests first to leverage Docker layer cache
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json ./
 
 # Install ONLY production dependencies (no devDependencies in image)
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --no-audit --no-fund
 
 # ── Stage 2: runtime image ────────────────────────────────────────────────────
 FROM node:20-alpine AS runtime

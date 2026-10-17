@@ -42,7 +42,7 @@ const IDLE_TIMEOUT_S = 300; // 5 minutes
 /**
  * Perform a simple JSON POST to the Ryu REST API.
  * Returns a Promise that resolves to the response body string.
- * Rejects only on network-level errors; non-2xx responses are logged and resolved.
+ * Rejects on network failures and non-2xx responses.
  *
  * @param {string} path — URL path, e.g. '/stats/flowentry/add'
  * @param {object} body — JSON-serialisable object
@@ -69,11 +69,8 @@ function ryuPost(path, body) {
       res.on('data', (chunk) => { data += chunk; });
       res.on('end', () => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          logger.warn('Ryu REST API returned non-2xx status', {
-            status: res.statusCode,
-            path,
-            response: data.slice(0, 200),
-          });
+          reject(new Error(`Ryu returned ${res.statusCode} for ${path}: ${data.slice(0, 200)}`));
+          return;
         }
         resolve(data);
       });
@@ -100,9 +97,8 @@ function ryuPost(path, body) {
 /**
  * Build an OpenFlow flow-mod JSON object from a DeviceRecord.
  *
- * The flow-mod installs a match on src_mac + in_port and sets actions based on
- * the device's current segment policy.  Allowed destinations get FORWARD
- * actions; denied destinations get DROP.
+ * The flow-mod matches a source MAC. Quarantined and blocked devices drop;
+ * the other classes currently receive a broad NORMAL forwarding action.
  *
  * For the quarantine and blocked segments the default action is DROP all.
  *
@@ -197,10 +193,20 @@ async function applyFlowMod(device, action = 'ADD') {
   });
 
   try {
-    const response = await ryuPost(path, flowMod);
+    if (action === 'MODIFY' || action === 'DELETE') {
+      // A changed priority will not replace the old flow in OpenFlow. Delete
+      // every flow for this MAC first, then add its current policy if needed.
+      await ryuPost(pathMap.DELETE, {
+        dpid: DPID,
+        table_id: 0,
+        match: { dl_src: device.device_id.toLowerCase() },
+      });
+    }
+    if (action === 'DELETE') return;
+    const response = await ryuPost(pathMap.ADD, flowMod);
     logger.debug('Ryu REST response', {
       device_id: device.device_id,
-      action,
+      action: action === 'MODIFY' ? 'REPLACE' : action,
       response: response.slice(0, 200),
     });
   } catch (err) {

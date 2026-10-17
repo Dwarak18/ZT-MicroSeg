@@ -12,12 +12,11 @@
  *   - broadcastUpdate()     — push device state to all WebSocket clients
  */
 
-const crypto = require('crypto');
-
 const logger = require('./logger');
 const registry = require('./deviceRegistry');
-const { updateTrustScore, scoreToSegment, segmentCeiling } = require('./trustScore');
+const { updateTrustScore, segmentCeiling } = require('./trustScore');
 const { getDefaultSegment, getSegmentPolicy } = require('./segmentCatalog');
+const { checkSegmentTransition } = require('./segmentDecision');
 const { applyFlowMod } = require('./enforcement');
 const { writeAuditEvent } = require('./auditLog');
 const { broadcast } = require('./websocket');
@@ -70,13 +69,14 @@ async function onNewDevice(classificationResult) {
   } = classificationResult;
 
   // Determine initial segment from device type
-  const segment_id = getDefaultSegment(device_type);
-  const policy = getSegmentPolicy(segment_id);
+  const classSegment = getDefaultSegment(device_type);
+  const policy = getSegmentPolicy(classSegment);
   const score_ceiling = policy.score_ceiling;
   const trust_score = Math.min(
     initialTrustFromConfidence(classification_confidence),
     score_ceiling,
   );
+  const segment_id = trust_score < policy.score_floor ? 'quarantine' : classSegment;
 
   const now = new Date().toISOString();
 
@@ -189,7 +189,11 @@ async function onBehavioralEvent(device_id, event) {
 
     // Update segment and ceiling on the device record
     device.segment_id = transition.newSegment;
-    device.score_ceiling = segmentCeiling(transition.newSegment);
+    // Keep the device-class ceiling while quarantined so normal behavior can
+    // eventually restore the class policy. Blocked devices need an override.
+    device.score_ceiling = transition.newSegment === 'blocked'
+      ? segmentCeiling('blocked')
+      : segmentCeiling(getDefaultSegment(device.device_type));
     device.state = transition.newSegment === 'blocked'
       ? 'blocked'
       : transition.newSegment === 'quarantine'
@@ -220,25 +224,6 @@ async function onBehavioralEvent(device_id, event) {
   broadcastUpdate(device);
 
   return { ...device };
-}
-
-/**
- * Determine whether a device's current trust score warrants a segment change.
- *
- * The target segment is computed by scoreToSegment(). If it differs from the
- * device's current segment, a transition is signalled.
- *
- * @param {object} device — DeviceRecord
- * @returns {{ changed: boolean, oldSegment: string, newSegment: string }}
- */
-function checkSegmentTransition(device) {
-  const newSegment = scoreToSegment(device.trust_score);
-  const oldSegment = device.segment_id;
-  return {
-    changed: newSegment !== oldSegment,
-    oldSegment,
-    newSegment,
-  };
 }
 
 /**
@@ -285,7 +270,9 @@ async function applyAdminOverride(device_id, override) {
 
   if (override.segment_id) {
     device.segment_id = override.segment_id;
-    device.score_ceiling = segmentCeiling(override.segment_id);
+    device.score_ceiling = override.segment_id === 'quarantine'
+      ? segmentCeiling(getDefaultSegment(device.device_type))
+      : segmentCeiling(override.segment_id);
     device.state = override.segment_id === 'blocked'
       ? 'blocked'
       : override.segment_id === 'quarantine'

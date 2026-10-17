@@ -57,13 +57,9 @@ class ZTMicroSegController(app_manager.RyuApp):
         self.add_flow(datapath, 10, match_arp, actions_arp, 
                       cookie=1, description="Allow ARP Baseline")
 
-        # Rule 3: Send unknown packets (non-ARP IPv4) to controller for inspection
-        # This lets the controller see new devices joining the network
-        match_ipv4 = parser.OFPMatch(eth_type=ether_types.ETH_TYPE_IP)
-        actions_controller = [parser.OFPActionOutput(ofproto.OFPP_CONTROLLER,
-                                                      ofproto.OFPCML_NO_BUFFER)]
-        self.add_flow(datapath, 5, match_ipv4, actions_controller,
-                      cookie=2, description="Redirect IPv4 Miss to Controller")
+        # The passive fingerprint agent observes devices independently. Unknown
+        # IPv4 traffic stays on the table-miss drop rule until policy registers
+        # the source MAC.
 
     def add_flow(self, datapath, priority, match, actions, buffer_id=None, cookie=0, description=""):
         """Utility helper to install a flow rule on a switch."""

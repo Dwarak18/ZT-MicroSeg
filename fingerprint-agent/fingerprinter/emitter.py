@@ -4,7 +4,8 @@ fingerprinter/emitter.py
 HTTP feature emitter for ZT-MicroSeg fingerprint-agent.
 
 Sends the assembled feature vector to the classification-service via
-an async HTTP POST request and returns the classification result.
+an async HTTP POST request, then registers the classified device with the
+policy engine. Repeated observations of the same device are accepted.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 _CLASSIFICATION_URL: str = os.getenv(
     "CLASSIFICATION_SERVICE_URL", "http://localhost:8001"
 ).rstrip("/")
+_POLICY_URL: str = os.getenv("POLICY_ENGINE_URL", "http://localhost:8000").rstrip("/")
 
 # HTTP client shared across calls (connection-pooling)
 _CLIENT: Optional[httpx.AsyncClient] = None
@@ -82,6 +84,32 @@ async def emit_features(device_id: str, features: dict[str, Any]) -> dict[str, A
             result.get("confidence", 0.0),
             result.get("method", "?"),
         )
+
+        # The policy API expects a real MAC and IP address. A partial packet
+        # can still be classified, but must not create a bogus device record.
+        if not features.get("src_mac") or not features.get("src_ip"):
+            result["registration_status"] = "skipped_missing_address"
+            return result
+
+        registration = {
+            "device_id": device_id,
+            "ip_address": features["src_ip"],
+            "device_type": result["device_type"],
+            "classification_confidence": result["confidence"],
+            "baseline": features.get("behavioral", {}),
+        }
+        try:
+            policy_response = await client.post(f"{_POLICY_URL}/devices/classify", json=registration)
+            if policy_response.status_code == 409:
+                # A packet stream sends many observations of each device.
+                result["registration_status"] = "already_registered"
+                return result
+            policy_response.raise_for_status()
+            result["registration_status"] = "registered"
+        except httpx.HTTPError as exc:
+            logger.error("Unable to register '%s' with policy-engine: %s", device_id, exc)
+            result["registration_status"] = "failed"
+            result["registration_error"] = str(exc)
         return result
 
     except httpx.ConnectError as exc:
@@ -96,8 +124,9 @@ async def emit_features(device_id: str, features: dict[str, Any]) -> dict[str, A
 
     except httpx.HTTPStatusError as exc:
         logger.error(
-            "Classification-service returned HTTP %s: %s",
+            "HTTP service returned %s from %s: %s",
             exc.response.status_code,
+            exc.request.url,
             exc.response.text[:200],
         )
         return _error_result(device_id, f"http_{exc.response.status_code}", exc.response.text[:200])
