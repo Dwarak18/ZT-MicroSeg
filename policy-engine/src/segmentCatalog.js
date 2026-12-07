@@ -62,7 +62,7 @@ const SEGMENTS = {
     allowed_destinations: [
       '10.10.30.0/24',  // workstation VLAN
       '10.10.40.0/24',  // server VLAN (read access)
-      '0.0.0.0/0',      // internet (proxied)
+      '10.0.0.1/32',    // lab gateway
     ],
     denied_destinations: [
       '10.10.20.0/24',  // camera VLAN
@@ -166,7 +166,7 @@ const DEVICE_TYPE_DEFAULTS = {
  */
 function getDefaultSegment(device_type) {
   const normalised = (device_type || '').toLowerCase().trim().replace(/[- ]/g, '_');
-  return DEVICE_TYPE_DEFAULTS[normalised] ?? 'quarantine';
+  return Object.hasOwn(DEVICE_TYPE_DEFAULTS, normalised) ? DEVICE_TYPE_DEFAULTS[normalised] : 'quarantine';
 }
 
 /**

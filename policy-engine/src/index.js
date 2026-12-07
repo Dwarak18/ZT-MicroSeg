@@ -20,6 +20,8 @@ const { pool } = require('./db/pool');
 const logger = require('./logger');
 const { initWebSocket } = require('./websocket');
 const devicesRouter = require('./routes/devices');
+const { restoreDeviceState } = require('./auditLog');
+const { reconcileEnforcement } = require('./policyEngine');
 
 // ---------------------------------------------------------------------------
 // App bootstrap
@@ -72,24 +74,30 @@ app.use((err, _req, res, _next) => {
 const server = http.createServer(app);
 
 // Attach WebSocket server — shares the same port as HTTP
-initWebSocket(server);
+const wss = initWebSocket(server);
+let reconciliationTimer;
+let shuttingDown = false;
+
+async function reconcile() {
+  try {
+    await reconcileEnforcement();
+  } catch (err) {
+    logger.warn('OpenFlow reconciliation failed', { error: err.message });
+  } finally {
+    if (!shuttingDown) reconciliationTimer = setTimeout(reconcile, 15_000);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Start server & verify DB connectivity
 // ---------------------------------------------------------------------------
 
 async function start() {
-  // Verify DB is reachable before accepting traffic
-  try {
-    await pool.query('SELECT NOW()');
-    logger.info('PostgreSQL connection established');
-  } catch (err) {
-    logger.error('Failed to connect to PostgreSQL on startup', { error: err.message });
-    // Allow startup anyway; health endpoint will report degraded state.
-  }
+  await restoreDeviceState();
 
   server.listen(PORT, () => {
     logger.info(`Policy Engine listening on port ${PORT}`);
+    void reconcile();
   });
 }
 
@@ -98,7 +106,12 @@ async function start() {
 // ---------------------------------------------------------------------------
 
 async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearTimeout(reconciliationTimer);
   logger.info(`Received ${signal} — shutting down gracefully`);
+  wss.close();
+  for (const client of wss.clients) client.terminate();
 
   // Stop accepting new HTTP connections
   server.close(async () => {
@@ -127,4 +140,7 @@ process.on('unhandledRejection', (reason, promise) => {
   logger.error('Unhandled promise rejection', { reason, promise });
 });
 
-start();
+start().catch((err) => {
+  logger.error('Failed to restore policy state on startup', { error: err.message });
+  process.exit(1);
+});

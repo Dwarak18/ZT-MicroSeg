@@ -27,4 +27,17 @@ test('classifier labels map to safe device classes', () => {
   assert.equal(getDefaultSegment('windows_laptop'), 'employee_laptop');
   assert.equal(getDefaultSegment('linux_server'), 'server');
   assert.equal(getDefaultSegment('android_phone'), 'quarantine');
+  assert.equal(getDefaultSegment('constructor'), 'quarantine');
+});
+
+test('class floors and the block threshold are inclusive at their boundaries', () => {
+  const device = { device_type: 'windows_laptop', segment_id: 'quarantine' };
+  for (const [trust_score, expected] of [
+    [0.65, 'employee_laptop'],
+    [0.6499, 'quarantine'],
+    [0.20, 'quarantine'],
+    [0.1999, 'blocked'],
+  ]) {
+    assert.equal(checkSegmentTransition({ ...device, trust_score }).newSegment, expected);
+  }
 });

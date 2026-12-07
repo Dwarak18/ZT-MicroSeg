@@ -52,7 +52,7 @@ services:
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./audit-log/init/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
@@ -80,7 +80,7 @@ services:
       PORT: ${CLASSIFICATION_SERVICE_PORT:-8001}
       CONFIDENCE_THRESHOLD: ${CONFIDENCE_THRESHOLD:-0.90}
     ports:
-      - "${CLASSIFICATION_SERVICE_PORT:-8001}:8001"
+      - "127.0.0.1:${CLASSIFICATION_SERVICE_PORT:-8001}:8001"
     volumes:
       # Persist trained model artefacts so they survive container restarts
       - ./classification-service/models:/app/models
@@ -118,7 +118,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "${PORT:-8000}:8000"
+      - "127.0.0.1:${PORT:-8000}:8000"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/health >/dev/null || exit 1"]
       interval: 15s
@@ -146,7 +146,7 @@ services:
       policy-engine:
         condition: service_healthy
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
     networks:
       zt-network:
         ipv4_address: 172.20.0.40

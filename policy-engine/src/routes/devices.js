@@ -22,6 +22,7 @@ const {
   onNewDevice,
   onBehavioralEvent,
   applyAdminOverride,
+  describeDevice,
 } = require('../policyEngine');
 
 const router = Router();
@@ -85,20 +86,19 @@ router.post('/classify', async (req, res) => {
   const { valid, value } = validate(classifySchema, req.body, res);
   if (!valid) return;
 
-  // Reject re-registration of an existing device (use override instead)
-  if (registry.has(value.device_id)) {
-    return res.status(409).json({
-      error: 'Device already registered',
-      device_id: value.device_id,
-      hint: 'Use POST /devices/:id/override to update an existing device',
-    });
-  }
-
+  value.device_id = value.device_id.toLowerCase();
   try {
     const record = await onNewDevice(value);
     logger.info('POST /devices/classify — device registered', { device_id: value.device_id });
     return res.status(201).json({ status: 'registered', device: record });
   } catch (err) {
+    if (err.code === '23505' && err.constraint === 'device_state_pkey') {
+      return res.status(409).json({
+        error: 'Device already registered',
+        device_id: value.device_id,
+        hint: 'Use POST /devices/:id/override to update an existing device',
+      });
+    }
     logger.error('POST /devices/classify error', { error: err.message });
     return res.status(500).json({ error: err.message });
   }
@@ -109,7 +109,7 @@ router.post('/classify', async (req, res) => {
 // ---------------------------------------------------------------------------
 
 router.post('/:id/events', async (req, res) => {
-  const device_id = req.params.id;
+  const device_id = req.params.id.toLowerCase();
 
   if (!MAC_RE.test(device_id)) {
     return res.status(400).json({ error: 'Invalid device_id format (must be MAC address)' });
@@ -130,6 +130,7 @@ router.post('/:id/events', async (req, res) => {
       trust_score: updated.trust_score,
       segment_id: updated.segment_id,
       state: updated.state,
+      enforcement_status: updated.enforcement_status,
     });
   } catch (err) {
     logger.error('POST /devices/:id/events error', { device_id, error: err.message });
@@ -142,7 +143,7 @@ router.post('/:id/events', async (req, res) => {
 // ---------------------------------------------------------------------------
 
 router.get('/:id/state', (req, res) => {
-  const device_id = req.params.id;
+  const device_id = req.params.id.toLowerCase();
 
   if (!MAC_RE.test(device_id)) {
     return res.status(400).json({ error: 'Invalid device_id format' });
@@ -153,7 +154,7 @@ router.get('/:id/state', (req, res) => {
     return res.status(404).json({ error: 'Device not found', device_id });
   }
 
-  return res.json(device);
+  return res.json(describeDevice(device));
 });
 
 // ---------------------------------------------------------------------------
@@ -173,7 +174,7 @@ router.get('/', (req, res) => {
 
   return res.json({
     total: filtered.length,
-    devices: filtered,
+    devices: filtered.map(describeDevice),
   });
 });
 
@@ -182,7 +183,7 @@ router.get('/', (req, res) => {
 // ---------------------------------------------------------------------------
 
 router.post('/:id/override', async (req, res) => {
-  const device_id = req.params.id;
+  const device_id = req.params.id.toLowerCase();
 
   if (!MAC_RE.test(device_id)) {
     return res.status(400).json({ error: 'Invalid device_id format' });
@@ -204,6 +205,7 @@ router.post('/:id/override', async (req, res) => {
       segment_id: updated.segment_id,
       trust_score: updated.trust_score,
       state: updated.state,
+      enforcement_status: updated.enforcement_status,
     });
   } catch (err) {
     logger.error('POST /devices/:id/override error', { device_id, error: err.message });

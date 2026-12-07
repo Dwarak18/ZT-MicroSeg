@@ -3,7 +3,7 @@
 /**
  * policy-engine/src/deviceRegistry.js
  *
- * In-memory device registry backed by a plain JavaScript Map.
+ * In-memory read cache of committed device snapshots.
  *
  * DeviceRecord shape:
  * {

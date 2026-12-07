@@ -1,78 +1,43 @@
 #!/usr/bin/env python3
-"""
-ZT-MicroSeg Mininet Topology Configuration
-Simulates a multi-switch SDN topology for Zero Trust micro-segmentation enforcement.
-"""
+"""Isolated single-switch topology using the policy catalog's address ranges."""
 
-from mininet.topo import Topo
-from mininet.net import Mininet
-from mininet.node import RemoteController, OVSSwitch
 from mininet.cli import CLI
-from mininet.log import setLogLevel, info
+from mininet.log import setLogLevel
+from mininet.net import Mininet
+from mininet.node import OVSSwitch, RemoteController
+from mininet.topo import Topo
+
 
 class ZTTopology(Topo):
-    """
-    Zero Trust Micro-Segmentation Network Topology.
-    
-    [h_iot1] ---\                                 /-- [h_quarantine1]
-    [h_iot2] ----+-- [s1: Core Switch] --- [s2: Q Switch]
-    [h_laptop1]-/            |
-    [h_laptop2]              |
-    [h_server1] -------------/
-    """
     def build(self):
-        # Add Switches
-        s1 = self.addSwitch('s1', dpid='0000000000000001', protocols='OpenFlow13')
-        s2 = self.addSwitch('s2', dpid='0000000000000002', protocols='OpenFlow13')
-        
-        # Link core switch and quarantine switch
-        self.addLink(s1, s2, port1=10, port2=10)
-        
-        # Add Hosts
-        # 1. IoT Segment
-        h_iot1 = self.addHost('hiot1', ip='10.0.1.10/24', mac='00:00:00:00:01:10')
-        h_iot2 = self.addHost('hiot2', ip='10.0.1.11/24', mac='00:00:00:00:01:11')
-        self.addLink(h_iot1, s1, port1=1, port2=1)
-        self.addLink(h_iot2, s1, port1=1, port2=2)
-        
-        # 2. Laptop Segment
-        h_laptop1 = self.addHost('hlaptop1', ip='10.0.2.10/24', mac='00:00:00:00:02:10')
-        h_laptop2 = self.addHost('hlaptop2', ip='10.0.2.11/24', mac='00:00:00:00:02:11')
-        self.addLink(h_laptop1, s1, port1=1, port2=3)
-        self.addLink(h_laptop2, s1, port1=1, port2=4)
-        
-        # 3. Server Segment
-        h_server1 = self.addHost('hserver1', ip='10.0.3.10/24', mac='00:00:00:00:03:10')
-        self.addLink(h_server1, s1, port1=1, port2=5)
-        
-        # 4. Quarantine Segment (attached to Switch 2)
-        h_quarantine1 = self.addHost('hquar1', ip='10.0.4.10/24', mac='00:00:00:00:04:10')
-        self.addLink(h_quarantine1, s2, port1=1, port2=1)
+        switch = self.addSwitch(
+            's1', dpid='0000000000000001', protocols='OpenFlow13', failMode='secure',
+        )
+        # The /8 keeps the synthetic destinations on-link without a router.
+        hosts = (
+            ('hiot1', '10.10.20.10', '00:00:00:00:01:10'),
+            ('hiot2', '10.10.20.11', '00:00:00:00:01:11'),
+            ('hlaptop1', '10.10.30.10', '00:00:00:00:02:10'),
+            ('hlaptop2', '10.10.30.11', '00:00:00:00:02:11'),
+            ('hserver1', '10.10.40.10', '00:00:00:00:03:10'),
+            ('hquar1', '10.0.0.50', '00:00:00:00:04:10'),
+        )
+        for port, (name, address, mac) in enumerate(hosts, start=1):
+            host = self.addHost(name, ip=address + '/8', mac=mac)
+            self.addLink(host, switch, port2=port)
+
 
 def start_network():
-    """Starts the Mininet network and connects to the Ryu OpenFlow controller."""
-    info('*** Creating network topology\n')
-    topo = ZTTopology()
-    
-    info('*** Connecting to Ryu OpenFlow Controller\n')
     controller = RemoteController('c0', ip='127.0.0.1', port=6653)
-    
     net = Mininet(
-        topo=topo,
-        controller=controller,
-        switch=OVSSwitch,
-        autoSetMacs=True,
-        autoStaticArp=True
+        topo=ZTTopology(), controller=controller, switch=OVSSwitch, autoStaticArp=True,
     )
-    
-    info('*** Starting Network\n')
-    net.start()
-    
-    info('*** Running CLI\n')
-    CLI(net)
-    
-    info('*** Stopping Network\n')
-    net.stop()
+    try:
+        net.start()
+        CLI(net)
+    finally:
+        net.stop()
+
 
 if __name__ == '__main__':
     setLogLevel('info')

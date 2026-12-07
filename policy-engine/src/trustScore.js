@@ -78,7 +78,7 @@ function updateTrustScore(device, event) {
     : now;
 
   // Δt in seconds (capped at 3600 s to prevent huge jumps after long gaps)
-  const deltaT = Math.min((now - lastUpdate) / 1000, 3600);
+  const deltaT = Math.max(0, Math.min((now - lastUpdate) / 1000, 3600));
 
   const ceiling = device.score_ceiling ?? segmentCeiling(device.segment_id ?? 'quarantine');
   let T = device.trust_score ?? 0.50;
