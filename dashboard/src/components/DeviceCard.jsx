@@ -47,7 +47,8 @@ export default function DeviceCard() {
           ...device,
           segment_id: response.segment_id || device.segment_id,
           trust_score: typeof response.trust_score === 'number' ? response.trust_score : device.trust_score,
-          state: response.state || device.state
+          state: response.state || device.state,
+          enforcement_status: response.enforcement_status || device.enforcement_status
         })
         setSuccess(true)
         setTimeout(() => {
@@ -93,6 +94,12 @@ export default function DeviceCard() {
             <span className="text-[10px] text-gray-500 font-semibold block uppercase">Operational State</span>
             <span className={`text-xs font-medium ${device.state === 'active' ? 'text-emerald-400' : 'text-red-400'}`}>
               {device.state.toUpperCase()}
+            </span>
+          </div>
+          <div className="col-span-2">
+            <span className="text-[10px] text-gray-500 font-semibold block uppercase">Controller status</span>
+            <span className={`text-xs font-medium ${device.enforcement_status === 'failed' ? 'text-red-400' : 'text-gray-300'}`}>
+              {device.enforcement_status === 'submitted' ? 'Policy submitted' : device.enforcement_status === 'failed' ? 'Controller unavailable or rule failed' : 'Awaiting submission'}
             </span>
           </div>
           <div className="col-span-2 border-t border-gray-800/60 pt-2.5">

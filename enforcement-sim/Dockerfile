@@ -18,10 +18,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy requirements and install
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir setuptools==67.6.1 wheel \
+    && pip install --no-cache-dir --no-build-isolation -r requirements.txt
 
 # Copy source code
 COPY controller/ ./controller/
+COPY run_controller.py ./
 
 # Expose ports:
 # 6653: OpenFlow Switch Listener
@@ -29,4 +31,4 @@ COPY controller/ ./controller/
 EXPOSE 6653 8080
 
 # Run Ryu Manager
-CMD ["ryu-manager", "controller/zt_controller.py", "ryu.app.ofctl_rest", "--wsapi-port", "8080", "--ofp-tcp-listen-port", "6653"]
+CMD ["python", "run_controller.py", "controller/zt_controller.py", "ryu.app.ofctl_rest", "--wsapi-port", "8080", "--ofp-tcp-listen-port", "6653"]

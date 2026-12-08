@@ -1,51 +1,41 @@
-#!/bin/bash
-# ZT-MicroSeg - Script to test segment isolation and inspect OVS flows.
+#!/usr/bin/env bash
+# Trace synthetic traffic on the dedicated Mininet lab switch.
+set -eo pipefail
 
-echo "===================================================================="
-echo "🛡️ ZT-MicroSeg Segment Isolation Test Tool"
-echo "===================================================================="
-echo ""
+source_mac=00:00:00:00:02:10
 
-# Check if running as root (required for OVS commands)
-if [ "$EUID" -ne 0 ]; then
-  echo "❌ Error: Please run this script as root (sudo)."
-  exit 1
-fi
+trace() {
+    local destination_mac=$1 fields=$2 expected=$3 label=$4
+    local result
+    result=$(ovs-appctl ofproto/trace s1 "in_port=3,dl_src=$source_mac,dl_dst=$destination_mac,$fields")
+    if [[ $expected == drop ]]; then
+        if ! grep -q '^Datapath actions: drop$' <<<"$result"; then
+            printf 'Expected drop for %s\n%s\n' "$label" "$result" >&2
+            exit 1
+        fi
+    elif ! grep -Eq '^Datapath actions: [0-9,]+$' <<<"$result"; then
+        printf 'Expected an output port for %s\n%s\n' "$label" "$result" >&2
+        exit 1
+    fi
+    printf '%s: %s\n' "$label" "$expected"
+}
 
-echo "1. Checking Open vSwitch (OVS) Switch Status..."
-if ! ovs-vsctl show > /dev/null 2>&1; then
-  echo "❌ Error: Open vSwitch is not running. Is Mininet active?"
-  exit 1
-fi
-echo "✅ Open vSwitch is active."
-echo ""
-
-echo "2. Dumping Flow Tables for Switch s1 (Core Switch)..."
-echo "--------------------------------------------------------------------"
-ovs-ofctl -O OpenFlow13 dump-flows s1
-echo "--------------------------------------------------------------------"
-echo ""
-
-echo "3. Dumping Flow Tables for Switch s2 (Quarantine Switch)..."
-echo "--------------------------------------------------------------------"
-ovs-ofctl -O OpenFlow13 dump-flows s2
-echo "--------------------------------------------------------------------"
-echo ""
-
-echo "===================================================================="
-echo "💡 How to test isolation inside Mininet CLI:"
-echo "===================================================================="
-echo "Once the Mininet prompt is active, run the following commands:"
-echo ""
-echo "A. Intra-segment communication (Should succeed):"
-echo "   mininet> hiot1 ping hiot2 -c 2"
-echo "   mininet> hlaptop1 ping hlaptop2 -c 2"
-echo ""
-echo "B. Inter-segment communication (Should fail by default):"
-echo "   mininet> hiot1 ping hlaptop1 -c 2"
-echo "   mininet> hlaptop1 ping hserver1 -c 2"
-echo ""
-echo "C. Quarantine enforcement (Should only reach external IPs if simulated):"
-echo "   mininet> hquar1 ping hiot1 -c 2  (Should fail)"
-echo ""
-echo "===================================================================="
+case "$1" in
+    laptop)
+        trace 00:00:00:00:03:10 'tcp,nw_dst=10.10.40.10,tcp_dst=443' forward 'HTTPS to server'
+        trace 00:00:00:00:03:10 'udp,nw_dst=10.10.40.10,udp_dst=9999' drop 'Unlisted UDP service'
+        trace 00:00:00:00:01:10 'tcp,nw_dst=10.10.20.10,tcp_dst=443' drop 'Denied camera subnet'
+        ;;
+    quarantine)
+        trace 00:00:00:00:03:10 'tcp,nw_dst=10.10.40.10,tcp_dst=443' drop 'Former server access'
+        trace 00:00:00:00:04:10 'tcp,nw_dst=10.0.0.50,tcp_dst=443' forward 'HTTPS to remediation host'
+        ;;
+    blocked)
+        trace 00:00:00:00:04:10 'tcp,nw_dst=10.0.0.50,tcp_dst=443' drop 'HTTPS after block'
+        trace 00:00:00:00:04:10 'arp' drop 'ARP after block'
+        ;;
+    *)
+        printf 'Usage: %s {laptop|quarantine|blocked}\n' "$0" >&2
+        exit 2
+        ;;
+esac\n

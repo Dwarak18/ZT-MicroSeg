@@ -1,74 +1,58 @@
-# 🚀 Enforcement Simulation — ZT-MicroSeg
+﻿# OpenFlow enforcement lab
 
-This component simulates the network infrastructure and Software-Defined Networking (SDN) control plane to enforce the micro-segmentation decisions made by the `policy-engine`.
+The lab applies the Node policy catalog to a dedicated OpenFlow 1.3 switch. Ryu installs a default drop and a discovery ARP rule. The policy engine adds source-MAC rules that require both an allowed IPv4 destination and an allowed TCP or UDP service port. Explicit subnet denials take priority. Unmatched traffic drops. Quarantine permits only the catalog's restricted services and destinations, including the lab remediation host. Blocked devices also lose ARP.
 
----
+The topology uses one switch with DPID 1 and synthetic on-link addresses. It has no routed internet, IPv6 allowances, or connection tracking. A forward trace demonstrates the switch's decision for one direction. It does not establish a full TCP session or demonstrate cryptographic device identity.
 
-## 🛠️ Stack
+## Start the isolated Linux lab
 
-- **Python 3.11+**
-- **Mininet** (Network simulation engine)
-- **Open vSwitch (OVS)** (Virtual switch supporting OpenFlow 1.3)
-- **Ryu Controller** (Python-based OpenFlow SDN controller framework)
-- **Ryu ofctl_rest** (Standard REST API app mapping JSON requests to OpenFlow instructions)
+Install Mininet and Open vSwitch on an isolated Linux VM or host. From this directory, create a Python 3.11 virtual environment for Ryu.
 
----
+~~~bash
+sudo apt-get install mininet openvswitch-switch
+python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install setuptools==67.6.1 wheel
+python -m pip install --no-build-isolation -r requirements.txt
+python run_controller.py controller/zt_controller.py ryu.app.ofctl_rest \
+  --wsapi-port 8080 --ofp-tcp-listen-port 6653
+~~~
 
-## 📐 Simulated Topology
+In a separate terminal on the switch host, launch Mininet. Keep the topology open during the checks.
 
-The topology is defined in `topology/zt_topology.py` and creates two virtual switches:
+~~~bash
+sudo python3 topology/zt_topology.py
+~~~
 
-1. **Core Switch (`s1`)**: Connects primary device classes (IoT segment, Laptops, Servers).
-2. **Quarantine Switch (`s2`)**: Isolated switch reserved for infected/malicious hosts.
+Start the core services using the [setup guide](../docs/setup.md). Set `RYU_REST_URL` to the controller address reachable from the policy container and keep the controller restricted to the lab. The default datapath ID is 1. Verify that Ryu reports DPID 1 at `/stats/switches`. [Ryu REST reference](https://ryu.readthedocs.io/en/latest/app/ofctl_rest.html)
 
-A network bridge connects `s1` and `s2` over physical/virtual interfaces.
+## Verify traffic decisions
 
----
+Run these requests against the local policy API. If this MAC already exists in a reused lab database, begin with an override to `employee_laptop` and trust score `0.70` in place of the first registration.
 
-## 🚀 Running the Simulation
+~~~bash
+api=http://localhost:8000/devices
+mac=00:00:00:00:02:10
 
-> ⚠️ **Platform Note**: Mininet requires a Linux environment (Linux VM, WSL2 with systemd, or bare metal). It cannot run natively on Windows or macOS.
+curl -fsS "$api/classify" -H 'Content-Type: application/json' \
+  -d '{"device_id":"00:00:00:00:02:10","ip_address":"10.10.30.10","device_type":"windows_laptop","classification_confidence":0.97}'
+sudo bash scripts/test_isolation.sh laptop
 
-### Step 1: Install Dependencies (Linux/WSL2)
+curl -fsS "$api/$mac/override" -H 'Content-Type: application/json' \
+  -d '{"segment_id":"quarantine","trust_score":0.4,"justification":"Lab quarantine check"}'
+sudo bash scripts/test_isolation.sh quarantine
 
-Install Mininet and Open vSwitch:
-```bash
-sudo apt-get update
-sudo apt-get install -y mininet openvswitch-switch openvswitch-testcontroller
-sudo systemctl start openvswitch-switch
-```
+curl -fsS "$api/$mac/override" -H 'Content-Type: application/json' \
+  -d '{"segment_id":"blocked","trust_score":0.1,"justification":"Lab blocked state check"}'
+sudo bash scripts/test_isolation.sh blocked
+~~~
 
-Install Ryu controller and Python requirements:
-```bash
-pip install -r requirements.txt
-```
+The API and dashboard report `pending`, `submitted`, or `failed` for enforcement. Submission and switch traffic evidence are separate. Rule replacement guards the source while new rules are installed. If a request fails after the switch accepts the guard, the guard stays in place until retry. If the switch cannot be reached, traffic may continue under its last installed rules. The policy service checks switch flow inventory about every 15 seconds and reapplies missing or incomplete rule sets, including after a controller reconnect. This inventory check uses policy cookies and rule counts.
 
-### Step 2: Start the Ryu Controller
-Start the Ryu controller with the `zt_controller` and standard `ofctl_rest` app loaded:
-```bash
-ryu-manager controller/zt_controller.py ryu.app.ofctl_rest --wsapi-port 8080 --ofp-tcp-listen-port 6653
-```
-- **Port 6653**: OpenFlow switch listener
-- **Port 8080**: Northbound REST API for flow modifications (used by the `policy-engine`)
+For a reconnect check, disconnect the controller in the lab and wait for `failed` in the device state endpoint. Reconnect it and wait for `submitted`, then rerun the trace for the current segment.
 
-### Step 3: Launch Mininet Topology
-In a separate terminal, launch the simulated network topology:
-```bash
-sudo python topology/zt_topology.py
-```
-This starts the hosts, links them to the switches, connects switches to the Ryu controller, and opens the Mininet interactive CLI (`mininet>`).
+## Verified switch behavior
 
----
+On December 7, 2026, a Linux container ran Ryu 4.34 and Open vSwitch with synthetic ports. Traces showed HTTPS to the server forwarding in the laptop segment and dropping in quarantine. Unlisted ports, unlisted DNS destinations, and HTTPS to the denied camera subnet dropped. Quarantine HTTPS to remediation forwarded, and blocking dropped remediation traffic and source ARP. Injected TCP frames and destination-port counters confirmed the HTTPS and unlisted-port outcomes. Disconnecting Ryu changed the policy API status to `failed`. Reconnecting restored the quarantine rules and changed the status to `submitted`.
 
-## 🧪 Testing Isolation
-
-With the topology running, execute the helper script to view the switch flow tables:
-```bash
-sudo bash scripts/test_isolation.sh
-```
-
-### Flow Rule Lifecycle:
-1. **Switch Handshake**: `zt_controller` clears all tables, sets table-miss to DROP (default deny), and whitelists ARP.
-2. **New Device Classification**: Policy engine receives device classification, calls `POST /stats/flowentry/add` to Ryu.
-3. **SDN Update**: Ryu pushes the whitelist flow entries to the switch.
-4. **Behavior Anomaly**: Fingerprint agent flags anomaly → policy engine downgrades device → sends `DELETE` flow-mod to remove old whitelist rules → sends `ADD` to quarantine the MAC.
+The checks used Open vSwitch's dummy datapath. The Mininet host-namespace topology, bidirectional sessions, and physical switch behavior still need separate verification.

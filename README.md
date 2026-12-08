@@ -29,6 +29,8 @@
 
 ## Quick Start
 
+Start with the [shared project brief](docs/project-brief.md) for the purpose, intended users, comparisons, and gaps. Use [local setup](docs/setup.md) for Windows verification, the [project overview](docs/project-overview.md) to navigate the code, and the [roadmap](docs/roadmap.md) for implementation priorities.
+
 > **Prerequisites:** Docker Desktop (or Docker Engine + Compose v2), Git.  
 > For `fingerprint-agent` and `enforcement-sim` see [Platform Requirements](#platform-requirements).
 
@@ -124,7 +126,7 @@ unused short drive letter in PowerShell (`subst R: "$PWD"`), then work from `R:\
                              ▼
   ┌──────────────────────────────────────────────────────────────────┐
   │                  policy-engine  :8000                            │
-  │   • Device registry (in-memory, O(1) trust score updates)        │
+  │   • PostgreSQL device state with an in-memory read cache        │
   │   • Trust score model: decay T_new = T_old × α^severity         │
   │   • Segment assignment: Trusted / Standard / Review /            │
   │     Quarantine / Blocked                                         │
@@ -142,7 +144,7 @@ unused short drive letter in PowerShell (`subst R: "$PWD"`), then work from `R:\
              
   ┌──────────────────────────────────────────────────────────────────┐
   │  enforcement-sim  (Linux only — Mininet + Ryu + OpenFlow 1.3)   │
-  │  Simulated: Core Switch, Quarantine Switch, OVS bridges          │
+  │  Simulated: Dedicated Open vSwitch bridge and Mininet hosts      │
   │  Receives flow-mod commands from policy-engine via Ryu REST API  │
   └──────────────────────────────────────────────────────────────────┘
 ```
@@ -156,7 +158,7 @@ unused short drive letter in PowerShell (`subst R: "$PWD"`), then work from `R:\
 | `fingerprint-agent`     | Python 3.11, Scapy, dpkt           | —     | Passive traffic capture → feature vector → classify         |
 | `classification-service`| FastAPI, scikit-learn              | 8001  | Two-layer device classification (rules → ML)                |
 | `policy-engine`         | Node.js 20, Express, ws, pg        | 8000  | Trust scoring, segment assignment, REST + WebSocket API     |
-| `postgres`              | PostgreSQL 15-alpine               | 5432  | Hash-chained immutable audit log, device/policy persistence |
+| `postgres`              | PostgreSQL 15-alpine               | 5432  | Hash-chained audit log and persisted device policy state   |
 | `dashboard`             | React 18, Tailwind CSS, Recharts   | 3000  | Real-time topology map, trust timeline, alert feed          |
 | `enforcement-sim`       | Mininet, Ryu, OpenFlow 1.3         | —     | Simulated SDN topology enforcing segment isolation          |
 
@@ -174,9 +176,9 @@ Blocked devices require an administrator override to leave that state.
 | IoT camera           | 0.35        |
 
 Device labels without a dedicated policy, including phones and VoIP devices,
-start in quarantine. The current Ryu integration forwards allowed class traffic
-using a broad switch action; destination and protocol allowlists remain design
-data and are not yet installed as individual OpenFlow rules.
+start in quarantine. The lab switch requires an allowed IPv4 destination and
+service port. For rule precedence and the isolation checks, see the
+[OpenFlow lab guide](enforcement-sim/README.md).
 
 ---
 
@@ -241,18 +243,8 @@ python main.py --pcap-file path/to/capture.pcap
 
 ### enforcement-sim (Mininet / Ryu) — Linux only
 
-```bash
-# Install dependencies (Ubuntu/Debian)
-sudo apt-get install -y mininet python3-ryu
-
-cd enforcement-sim
-
-# Terminal 1 — start Ryu controller
-ryu-manager controller/zt_controller.py ryu.app.ofctl_rest --wsapi-port 8080 --ofp-tcp-listen-port 6653
-
-# Terminal 2 — launch Mininet topology
-sudo python topology/zt_topology.py
-```
+Use the [OpenFlow lab guide](enforcement-sim/README.md) to install Ryu and Mininet,
+start the dedicated switch, and verify forwarding before and after quarantine.
 
 ---
 
@@ -327,8 +319,8 @@ This is a **proof-of-concept**, not a production system:
 
 - The ML classifier is trained on a small synthetic/lab dataset — accuracy on rare device
   types is low and intentionally disclosed.
-- `enforcement-sim` demonstrates control-plane logic only; real deployments would target
-  hardware SDN (Cisco APIC, VMware NSX) or firewall APIs.
+- The OpenFlow lab covers stateless IPv4 rules on one virtual switch.
+  Stateful and multi-switch enforcement require additional validation and design.
 - The audit log's tamper-evidence lacks external notarization (a production system would
   notarise hashes to an append-only external store or blockchain).
 - O(1) trust score updates and flow-level caching are deliberate engineering trade-offs for
